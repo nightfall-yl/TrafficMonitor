@@ -1,4 +1,4 @@
-﻿?#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "HistoryTrafficFile.h"
 
 #define TM_W(s) reinterpret_cast<const tm_wchar*>(s)

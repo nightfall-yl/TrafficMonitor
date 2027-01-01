@@ -2,6 +2,18 @@
 
 # TrafficMonitor Update log
 
+## V1.86.3 (2027/01/01)
+
+**Fixes and Improvements**
+
+- The installer and portable packages now include the bundled `skins` and `language` files (previously the skin list was empty after installation and only the built-in language was available).
+- Added a Simplified Chinese interface to the installer wizard.
+- Uninstall now removes leftover auto-start entries (registry Run value and the "Autorun for <user>" scheduled task).
+- Update checking now points to this repository and can detect new releases for x86 / x64 / ARM64EC.
+- Fixed the missing last character of the auto-start path shown in General Settings.
+- Improved tolerance of skin XML and history traffic files to non-UTF-8 encodings and corrupted content, so a few bad bytes no longer break skin loading or crash the application.
+- Added x86 and ARM64EC packages (the ARM64EC build is a Lite edition without temperature monitoring).
+
 ## V1.86.2 (2027/01/01)
 
 **New Features**

@@ -1,6 +1,6 @@
 [package]
 name = "tm_core"
-version = "1.86.2"
+version = "1.86.3"
 edition = "2021"
 description = "TrafficMonitor core library (Rust cdylib)"
 license = "GPL-3.0"

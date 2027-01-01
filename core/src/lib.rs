@@ -722,7 +722,7 @@ pub unsafe extern "C" fn tm_ini_get_raw(
 /// 占位导出：保证即使未使用 `c_void` 导入也不产生告警。
 #[no_mangle]
 pub extern "C" fn tm_core_version() -> i32 {
-    18602
+    18603
 }
 
 #[allow(dead_code)]
@@ -748,11 +748,25 @@ pub struct TmSkinItemC {
 }
 
 /// 解析指定 `skin.xml` 文件；失败返回 null。
+///
+/// 先按 UTF-8 严格解码；若不是合法 UTF-8（例如 ANSI/GBK 保存的第三方皮肤），
+/// 退回按系统 ANSI 代码页解码，与 C++ 版 tinyxml2 直接按原始字节解析的兼容性保持一致。
 #[no_mangle]
 pub unsafe extern "C" fn tm_skin_parse_xml(path: *const u16) -> *mut TmSkin {
     let path = from_wide_ptr_or_empty(path);
-    let Ok(content) = std::fs::read_to_string(&path) else {
+    let Ok(bytes) = std::fs::read(&path) else {
         return std::ptr::null_mut();
+    };
+    let content = match std::str::from_utf8(&bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => {
+            let body = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                &bytes[3..]
+            } else {
+                &bytes[..]
+            };
+            crate::util::decode_str(body, false)
+        }
     };
     match skin::parse_skin_xml(&content) {
         Some(data) => Box::into_raw(Box::new(TmSkin { inner: data })),

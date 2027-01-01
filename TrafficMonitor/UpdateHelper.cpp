@@ -24,11 +24,11 @@ bool CUpdateHelper::CheckForUpdate()
     //使用GitHub更新源
     if (m_update_source == UpdateSource::GitHubSource)
     {
-        if (CCommon::GetURL(L"https://raw.githubusercontent.com/zhongyang219/TrafficMonitor/master/version_utf8.info", version_info, true))     //获取版本信息
+        if (CCommon::GetURL(L"https://raw.githubusercontent.com/nightfall-yl/TrafficMonitor/master/version_utf8.info", version_info, true))     //获取版本信息
         {
             m_row_data = true;
         }
-        else if (CCommon::GetURL(L"https://github.com/zhongyang219/TrafficMonitor/blob/master/version_utf8.info", version_info, true))      //获取版本信息
+        else if (CCommon::GetURL(L"https://github.com/nightfall-yl/TrafficMonitor/blob/master/version_utf8.info", version_info, true))      //获取版本信息
         {
             m_row_data = false;
         }
@@ -50,10 +50,10 @@ bool CUpdateHelper::CheckForUpdate()
             version_info = str_version_info;
         }
     }
-    //使用Gitee更新源
+    //使用Gitee更新源（本仓库未在 Gitee 镜像，统一从 GitHub raw 获取版本信息）
     else
     {
-        if (!CCommon::GetURL(L"https://gitee.com/zhongyang219/TrafficMonitor/raw/master/version_utf8.info", version_info, true))     //获取版本信息
+        if (!CCommon::GetURL(L"https://raw.githubusercontent.com/nightfall-yl/TrafficMonitor/master/version_utf8.info", version_info, true))     //获取版本信息
             return false;
     }
 

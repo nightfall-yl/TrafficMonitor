@@ -5,24 +5,48 @@ on:
   workflow_dispatch:
 
 env:
-  TM_VERSION: '1.86.2'
+  TM_VERSION: '1.86.3'
 
 jobs:
-
-  x64_release:
+  build:
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # x64 标准版（含温度监控）：同时产出安装包与绿色 zip
+          - arch: x64
+            rust_target: x86_64-pc-windows-msvc
+            sln: TrafficMonitor.sln
+            build_config: Release
+            build_platform: x64
+            outdir: Bin/x64/Release
+          # x86 标准版（含温度监控）：产出绿色 zip
+          - arch: x86
+            rust_target: i686-pc-windows-msvc
+            sln: TrafficMonitor.sln
+            build_config: Release
+            build_platform: x86
+            outdir: Bin/Release
+          # ARM64EC：Lite 版（不含温度监控 / OpenHardwareMonitorApi），产出绿色 zip
+          - arch: arm64ec
+            rust_target: aarch64-pc-windows-msvc
+            sln: TrafficMonitor_Lite.sln
+            build_config: Release (lite)
+            build_platform: ARM64EC
+            outdir: Bin/ARM64EC/Release (lite)
 
     steps:
     - uses: actions/checkout@v4
 
-    - name: Setup Rust toolchain
+    - name: Setup Rust toolchain (${{ matrix.rust_target }})
       uses: dtolnay/rust-toolchain@stable
       with:
-        targets: x86_64-pc-windows-msvc
+        targets: ${{ matrix.rust_target }}
 
-    - name: Build Rust core (x64)
+    - name: Build Rust core (${{ matrix.arch }})
       working-directory: core
-      run: cargo build --release --target x86_64-pc-windows-msvc
+      run: cargo build --release --target ${{ matrix.rust_target }}
 
     - name: Add msbuild to PATH
       uses: microsoft/setup-msbuild@v2
@@ -30,36 +54,56 @@ jobs:
     - name: Prepare tm_core for MSVC linking
       shell: pwsh
       run: |
-        $out = "Bin/x64/Release"
+        $out = "${{ matrix.outdir }}"
         New-Item -ItemType Directory -Force -Path $out | Out-Null
-        $bin = "core/target/x86_64-pc-windows-msvc/release"
+        $bin = "core/target/${{ matrix.rust_target }}/release"
         Copy-Item "$bin/tm_core.dll" "$out/tm_core.dll" -Force
         $lib = Get-ChildItem $bin -Filter "tm_core*.lib" | Select-Object -First 1
-        if (-not $lib) { throw "tm_core import library not found" }
+        if (-not $lib) { throw "tm_core import library not found in $bin" }
         Copy-Item $lib.FullName "$out/tm_core.lib" -Force
 
-    - name: Run msbuild (x64 standard Release)
-      run: msbuild TrafficMonitor.sln -p:configuration=Release -p:platform=x64 -p:platformToolset=v143 -m
+    - name: Run msbuild (${{ matrix.arch }} ${{ matrix.build_config }})
+      run: msbuild ${{ matrix.sln }} -p:configuration="${{ matrix.build_config }}" -p:platform=${{ matrix.build_platform }} -p:platformToolset=v143 -m
 
     - name: Install Inno Setup
+      if: matrix.arch == 'x64'
       run: choco install innosetup -y --no-progress
 
-    - name: Build installer
+    - name: Build installer (x64)
+      if: matrix.arch == 'x64'
       shell: pwsh
       run: |
         & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\TrafficMonitor.iss"
         if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
-    - name: Upload installer
+    - name: Upload installer (x64)
+      if: matrix.arch == 'x64'
       uses: actions/upload-artifact@v4
       with:
         name: TrafficMonitor_Setup_${{ env.TM_VERSION }}_x64
         path: installer/Output/TrafficMonitor_Setup_${{ env.TM_VERSION }}_x64.exe
 
-    - name: Upload portable files
+    - name: Package portable (${{ matrix.arch }})
+      shell: pwsh
+      run: |
+        $arch = "${{ matrix.arch }}"
+        $src = "${{ matrix.outdir }}"
+        $stage = "dist/$arch/TrafficMonitor"
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+        Copy-Item "$src/TrafficMonitor.exe" $stage -Force
+        Copy-Item "$src/*.dll" $stage -Force
+        # 自带皮肤与多语言文件随包分发（程序从 <exe目录>\skins、<exe目录>\language 加载）
+        Copy-Item "TrafficMonitor/language" "$stage/language" -Recurse -Force
+        Copy-Item "TrafficMonitor/skins" "$stage/skins" -Recurse -Force
+        Remove-Item "$stage/skins/xml_test" -Recurse -Force -ErrorAction SilentlyContinue
+        $zip = "dist/TrafficMonitor_$($env:TM_VERSION)_${arch}.zip"
+        if (Test-Path $zip) { Remove-Item $zip -Force }
+        & 7z a -tzip $zip "./dist/$arch/TrafficMonitor" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
+        Get-ChildItem $stage | Select-Object Name, Length
+
+    - name: Upload portable (${{ matrix.arch }})
       uses: actions/upload-artifact@v4
       with:
-        name: TrafficMonitor_${{ env.TM_VERSION }}_x64
-        path: |
-          Bin/x64/Release/TrafficMonitor.exe
-          Bin/x64/Release/*.dll
+        name: TrafficMonitor_${{ env.TM_VERSION }}_${{ matrix.arch }}
+        path: dist/TrafficMonitor_${{ env.TM_VERSION }}_${{ matrix.arch }}.zip

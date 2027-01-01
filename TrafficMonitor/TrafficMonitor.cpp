@@ -676,10 +676,10 @@ bool CTrafficMonitorApp::GetAutoRun(wstring* auto_run_path, bool task_scheduler)
             {
                 //保存路径
                 *auto_run_path = buff;
-                //去掉前后的引号
-                if (auto_run_path->front() == L'\"')
+                //去掉前后的引号（空值时不访问 front()/back()）
+                if (!auto_run_path->empty() && auto_run_path->front() == L'\"')
                     *auto_run_path = auto_run_path->substr(1);
-                if (auto_run_path->back() = L'\"')
+                if (!auto_run_path->empty() && auto_run_path->back() == L'\"')
                     auto_run_path->pop_back();
             }
             return (m_module_path_reg == buff); //如果“TrafficMonitor”的值是当前程序的路径，就返回true，否则返回false
@@ -1346,18 +1346,13 @@ void CTrafficMonitorApp::OnHelp()
 void CTrafficMonitorApp::OnFrequentyAskedQuestions()
 {
     // TODO: 在此添加命令处理程序代码
-    CString url_domain;
-    if (static_cast<CUpdateHelper::UpdateSource>(m_general_data.update_source) == CUpdateHelper::UpdateSource::GiteeSource)
-        url_domain = _T("gitee.com");
-    else
-        url_domain = _T("github.com");
     CString file_name;
     if (m_str_table.IsSimplifiedChinese())
         file_name = _T("Help.md");
     else
         file_name = _T("Help_en-us.md");
     CString url;
-    url.Format(_T("https://%s/zhongyang219/TrafficMonitor/blob/master/%s"), url_domain.GetString(), file_name.GetString());
+    url.Format(_T("https://github.com/nightfall-yl/TrafficMonitor/blob/master/%s"), file_name.GetString());
     ShellExecute(NULL, _T("open"), url, NULL, NULL, SW_SHOW);
 }
 
@@ -1365,11 +1360,6 @@ void CTrafficMonitorApp::OnFrequentyAskedQuestions()
 void CTrafficMonitorApp::OnUpdateLog()
 {
     // TODO: 在此添加命令处理程序代码
-    CString url_domain;
-    if (static_cast<CUpdateHelper::UpdateSource>(m_general_data.update_source) == CUpdateHelper::UpdateSource::GiteeSource)
-        url_domain = _T("gitee.com");
-    else
-        url_domain = _T("github.com");
     wstring language_tag = m_str_table.GetLanguageInfo().bcp_47;
     CString file_name;
     if (language_tag == L"zh-CN")
@@ -1379,7 +1369,7 @@ void CTrafficMonitorApp::OnUpdateLog()
     else
         file_name = _T("update_log_en-us.md");
     CString url;
-    url.Format(_T("https://%s/zhongyang219/TrafficMonitor/blob/master/UpdateLog/%s"), url_domain.GetString(), file_name.GetString());
+    url.Format(_T("https://github.com/nightfall-yl/TrafficMonitor/blob/master/UpdateLog/%s"), file_name.GetString());
     ShellExecute(NULL, _T("open"), url, NULL, NULL, SW_SHOW);
 }
 

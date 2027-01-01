@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
-use crate::util::{atoi_c, atoll_c};
+use crate::util::atoll_c;
 
 /// 对应 C++ `HistoryTraffic`。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,6 +86,37 @@ pub fn local_today() -> (i32, i32, i32) {
             )
         }
     }
+}
+
+/// 读取文本文件；非 UTF-8 字节按替换字符处理，不因个别脏字节让整份历史失效。
+fn read_text_lossy(path: &str) -> Option<String> {
+    fs::read(path)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// 对应 C 的 `atoll`：跳过前导空白，可带正负号，读到非数字为止。
+/// 直接作用于字节，避免对非 ASCII 行做字符串切片时 panic。
+fn parse_int_bytes(bytes: &[u8]) -> i64 {
+    let mut i = 0usize;
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    let mut sign = 1i64;
+    if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+        if bytes[i] == b'-' {
+            sign = -1;
+        }
+        i += 1;
+    }
+    let mut value = 0i64;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        value = value
+            .wrapping_mul(10)
+            .wrapping_add((bytes[i] - b'0') as i64);
+        i += 1;
+    }
+    value.wrapping_mul(sign)
 }
 
 /// 对应 C++ `CHistoryTrafficFile`。
@@ -214,7 +245,7 @@ impl HistoryTrafficFile {
         }
         // 读取第 3 行及之后的内容，原样保留
         let mut rest = String::new();
-        if let Ok(content) = fs::read_to_string(&self.file_path) {
+        if let Some(content) = read_text_lossy(&self.file_path) {
             for (index, line) in content.lines().enumerate() {
                 if index >= 2 {
                     rest.push_str(line);
@@ -235,38 +266,39 @@ impl HistoryTrafficFile {
         self.invalidate_cache();
 
         if PathBuf::from(&self.file_path).exists() {
-            if let Ok(content) = fs::read_to_string(&self.file_path) {
+            if let Some(content) = read_text_lossy(&self.file_path) {
                 let mut is_first_data_line = true;
                 // 跳过第一行（lines:）
                 for line in content.lines().skip(1) {
-                    let line = line.trim_end_matches('\r');
-                    if line.len() < 12 {
+                    let bytes = line.as_bytes();
+                    if bytes.len() < 12 {
                         continue;
                     }
                     let mut traffic = HistoryTraffic::default();
-                    traffic.year = atoi_c(&line[0..4]);
+                    traffic.year = parse_int_bytes(&bytes[0..4]) as i32;
                     if !(1900..=3000).contains(&traffic.year) {
                         continue;
                     }
-                    traffic.month = atoi_c(&line[5..7]);
+                    traffic.month = parse_int_bytes(&bytes[5..7]) as i32;
                     if !(1..=12).contains(&traffic.month) {
                         continue;
                     }
-                    traffic.day = atoi_c(&line[8..10]);
+                    traffic.day = parse_int_bytes(&bytes[8..10]) as i32;
                     if !(1..=31).contains(&traffic.day) {
                         continue;
                     }
-                    let separator_index = line[11..].find('/').map(|i| i + 11);
-                    match separator_index {
+                    // 与 C++ 版一致：从第 12 个字节起找 '/' 判断是 上传/下载 还是 合计 模式
+                    let rest = &bytes[11..];
+                    match rest.iter().position(|&b| b == b'/') {
                         None => {
                             traffic.mixed = true;
-                            traffic.down_kbytes = atoll_c(&line[11..]) as u64;
+                            traffic.down_kbytes = parse_int_bytes(rest) as u64;
                             traffic.up_kbytes = 0;
                         }
                         Some(sep) => {
                             traffic.mixed = false;
-                            traffic.up_kbytes = atoll_c(&line[11..sep]) as u64;
-                            traffic.down_kbytes = atoll_c(&line[sep + 1..]) as u64;
+                            traffic.up_kbytes = parse_int_bytes(&rest[..sep]) as u64;
+                            traffic.down_kbytes = parse_int_bytes(&rest[sep + 1..]) as u64;
                         }
                     }
                     if traffic.year > 0
@@ -288,7 +320,7 @@ impl HistoryTrafficFile {
     }
 
     pub fn load_size(&mut self) {
-        if let Ok(content) = fs::read_to_string(&self.file_path) {
+        if let Some(content) = read_text_lossy(&self.file_path) {
             if let Some(first_line) = content.lines().next() {
                 if let Some(index) = first_line.find("lines:") {
                     if let Some(q1) = first_line[index + 6..].find('"') {
@@ -574,5 +606,42 @@ mod tests {
         assert_eq!(g.today_traffic.down_kbytes, 43);
         assert_eq!(g.history_traffics.len(), 1);
         assert_eq!(g.history_traffics[0].up_kbytes, 9);
+    }
+
+    #[test]
+    fn parse_int_bytes_matches_atoll() {
+        assert_eq!(parse_int_bytes(b"2026"), 2026);
+        assert_eq!(parse_int_bytes(b"  42"), 42);
+        assert_eq!(parse_int_bytes(b"-7"), -7);
+        assert_eq!(parse_int_bytes(b"123abc"), 123);
+        assert_eq!(parse_int_bytes(&[0xFF, b'1', b'2']), 0);
+    }
+
+    #[test]
+    fn load_survives_non_utf8_bytes() {
+        let path = temp_path("non_utf8.txt");
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.extend_from_slice(b"lines: \"3\"\r\n");
+        bytes.extend_from_slice(b"2001/01/02 10/20\r\n");
+        // 非 UTF-8 + 恰好 12 字节以上的乱码行：既不能让整个文件失效，也不能 panic
+        bytes.extend_from_slice(&[0xC4, 0xE3, 0xBA, 0xC3, b'/', b'1', b'2', b'/', b'3', b'4', b'5', b'6', b'\r', b'\n']);
+        bytes.extend_from_slice(b"2001/01/01 5/6\r\n");
+        fs::write(&path, &bytes).unwrap();
+
+        let mut f = HistoryTrafficFile::new(&path);
+        f.load();
+        assert_eq!(f.history_traffics.len(), 2);
+        let r0 = f
+            .history_traffics
+            .iter()
+            .find(|r| r.year == 2001 && r.month == 1 && r.day == 2)
+            .expect("2001/01/02 record should be kept");
+        assert_eq!((r0.up_kbytes, r0.down_kbytes), (10, 20));
+        let r1 = f
+            .history_traffics
+            .iter()
+            .find(|r| r.year == 2001 && r.month == 1 && r.day == 1)
+            .expect("2001/01/01 record should be kept");
+        assert_eq!((r1.up_kbytes, r1.down_kbytes), (5, 6));
     }
 }

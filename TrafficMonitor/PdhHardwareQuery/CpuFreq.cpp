@@ -1,42 +1,28 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "CpuFreq.h"
-#include <powerbase.h>
-#include <sysinfoapi.h>
-
-
-///////////////////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////////////////
-
-typedef struct _PROCESSOR_POWER_INFORMATION {
-    ULONG Number;
-    ULONG MaxMhz;
-    ULONG CurrentMhz;
-    ULONG MhzLimit;
-    ULONG MaxIdleState;
-    ULONG CurrentIdleState;
-} PROCESSOR_POWER_INFORMATION, * PPROCESSOR_POWER_INFORMATION;
 
 CPdhCpuFreq::CPdhCpuFreq()
-    : CPdhQuery(_T("\\Processor Information(_Total)\\% Processor Performance"))
 {
-    //获取max_cpu_freq
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    auto ppInfo = std::vector<PROCESSOR_POWER_INFORMATION>(si.dwNumberOfProcessors);
-    auto status = CallNtPowerInformation(POWER_INFORMATION_LEVEL::ProcessorInformation,
-        NULL, 0, &ppInfo[0], sizeof(PROCESSOR_POWER_INFORMATION) * ppInfo.size());
-    for (size_t i = 0; i < ppInfo.size(); i++)
+    m_handle = tm_sys_cpu_freq_create();
+}
+
+CPdhCpuFreq::~CPdhCpuFreq()
+{
+    if (m_handle != nullptr)
     {
-        max_cpu_freq = max(max_cpu_freq, ppInfo[i].MaxMhz / 1000.f);
+        tm_sys_cpu_freq_destroy(m_handle);
+        m_handle = nullptr;
     }
 }
 
 bool CPdhCpuFreq::GetCpuFreq(float& freq)
 {
-    double value{};
-    if (QueryValue(value))
+    if (m_handle == nullptr)
+        return false;
+    float value{};
+    if (tm_sys_cpu_freq_get(m_handle, &value) != 0)
     {
-        freq = value / 100 * max_cpu_freq;
+        freq = value;
         return true;
     }
     return false;

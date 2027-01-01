@@ -1,17 +1,16 @@
 ﻿#pragma once
-#include <Pdh.h>
-#include <PdhMsg.h>
-#include "PdhQuery.h"
+#include "CoreBridge.h"
 
-class CPdhCpuFreq : public CPdhQuery
+// CPU 频率采集（核心逻辑由 Rust 核心库 tm_core 实现）
+class CPdhCpuFreq
 {
 public:
     CPdhCpuFreq();
+    ~CPdhCpuFreq();
 
-    // 调用此函数获取CPU频率。
-    // 注意：第二次调用此函数开始才能获取到值，两次调用的时间不应过短，最好大于200毫秒
+    // 注意：第二次调用此函数开始才能获取到值
     bool GetCpuFreq(float& freq);
 
 private:
-    float max_cpu_freq = 0;
+    TmCpuFreq* m_handle{ nullptr };
 };

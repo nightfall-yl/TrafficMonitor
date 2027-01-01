@@ -1,435 +1,129 @@
-#include "stdafx.h"
+ï»¿?#include "stdafx.h"
 #include "HistoryTrafficFile.h"
-#include "Common.h"
+
+#define TM_W(s) reinterpret_cast<const tm_wchar*>(s)
+
+static HistoryTraffic HistoryFromRecord(const TmHistoryRecord& r)
+{
+	HistoryTraffic h;
+	h.year = r.year;
+	h.month = r.month;
+	h.day = r.day;
+	h.up_kBytes = r.up_kbytes;
+	h.down_kBytes = r.down_kbytes;
+	h.mixed = r.mixed != 0;
+	return h;
+}
 
 CHistoryTrafficFile::CHistoryTrafficFile(const wstring& file_path)
 	: m_file_path(file_path)
 {
+	m_handle = tm_history_create(TM_W(file_path.c_str()));
 }
 
 CHistoryTrafficFile::~CHistoryTrafficFile()
 {
+	if (m_handle != nullptr)
+	{
+		tm_history_destroy(m_handle);
+		m_handle = nullptr;
+	}
 }
 
-HistoryTraffic CHistoryTrafficFile::CreateTodayTraffic() const
+const void CHistoryTrafficFile::SetFilePath(const wstring& file_path)
 {
-	SYSTEMTIME current_time;
-	GetLocalTime(&current_time);
-	HistoryTraffic today_traffic;
-	today_traffic.year = current_time.wYear;
-	today_traffic.month = current_time.wMonth;
-	today_traffic.day = current_time.wDay;
-	today_traffic.up_kBytes = 0;
-	today_traffic.down_kBytes = 0;
-	today_traffic.mixed = false;
-	return today_traffic;
+	m_file_path = file_path;
+	if (m_handle != nullptr)
+		tm_history_set_path(m_handle, TM_W(file_path.c_str()));
 }
 
-void CHistoryTrafficFile::WriteTrafficRecord(ofstream& file, const HistoryTraffic& traffic) const
+void CHistoryTrafficFile::SyncFromHandle()
 {
-	char buff[64];
-	if (traffic.mixed)
+	if (m_handle == nullptr)
+		return;
+
+	TmHistoryRecord rec{};
+	if (tm_history_get_today(m_handle, &rec) != 0)
+		m_today_traffic = HistoryFromRecord(rec);
+
+	const size_t history_count = tm_history_get_history(m_handle, nullptr, 0);
+	m_history_traffics.clear();
+	if (history_count > 0)
 	{
-		sprintf_s(buff, "%.4d/%.2d/%.2d %llu", traffic.year, traffic.month, 
-			traffic.day, traffic.down_kBytes);
+		std::vector<TmHistoryRecord> records(history_count);
+		tm_history_get_history(m_handle, records.data(), history_count);
+		for (const auto& item : records)
+			m_history_traffics.push_back(HistoryFromRecord(item));
 	}
-	else
-	{
-		sprintf_s(buff, "%.4d/%.2d/%.2d %llu/%llu", traffic.year, traffic.month, 
-			traffic.day, traffic.up_kBytes, traffic.down_kBytes);
-	}
-	file << buff << "\n";
+
+	m_today_up_traffic = tm_history_get_today_up_traffic(m_handle);
+	m_today_down_traffic = tm_history_get_today_down_traffic(m_handle);
+	m_size = tm_history_size(m_handle);
+	m_cache_dirty = true;
 }
 
 void CHistoryTrafficFile::UpdateCache() const
 {
-	// ¸üÐÂ»º´æ£ººÏ²¢½ñÌìµÄ¼ÇÂ¼ºÍÀúÊ·¼ÇÂ¼Á´±í
 	m_traffics_cache.clear();
 	m_traffics_cache.push_front(m_today_traffic);
 	m_traffics_cache.insert(m_traffics_cache.end(), m_history_traffics.begin(), m_history_traffics.end());
-	m_cache_dirty = false; // ±ê¼Ç»º´æÒÑ¸üÐÂ
+	m_cache_dirty = false;
 }
 
 void CHistoryTrafficFile::Save() const
 {
-	ofstream file{ m_file_path };
-	if (!file.is_open())
-	{
+	if (m_handle == nullptr)
 		return;
-	}
-
-	char buff[64];
-	
-	// µÚÒ»ÐÐ£º×Ü¼ÇÂ¼Êý£¨½ñÌìµÄ¼ÇÂ¼ + ÀúÊ·¼ÇÂ¼£©
-	size_t total_size = 1 + m_history_traffics.size();
-	sprintf_s(buff, "lines: \"%u\"", static_cast<unsigned int>(total_size));
-	file << buff << "\n";
-
-	// µÚ¶þÐÐ£º½ñÌìµÄ¼ÇÂ¼
-	WriteTrafficRecord(file, m_today_traffic);
-
-	// µÚÈýÐÐ¼°Ö®ºó£ºÀúÊ·¼ÇÂ¼Á´±í
-	for (const auto& history_traffic : m_history_traffics)
-	{
-		WriteTrafficRecord(file, history_traffic);
-	}
-
-	file.close();
-}
-
-bool CHistoryTrafficFile::IsTodayRecord() const
-{
-	// ¼ì²é½ñÌìµÄ¼ÇÂ¼ÈÕÆÚÊÇ·ñÕýÈ·
-	SYSTEMTIME current_time;
-	GetLocalTime(&current_time);
-	
-	return (m_today_traffic.year == current_time.wYear &&
-			m_today_traffic.month == current_time.wMonth &&
-			m_today_traffic.day == current_time.wDay);
+	// È·±£¾µÏñÖÐ½ñÌìµÄ¼ÇÂ¼ÒÑÐ´»ØºËÐÄ¿â
+	tm_history_set_today_kbytes(m_handle, m_today_traffic.up_kBytes, m_today_traffic.down_kBytes);
+	tm_history_save(m_handle);
 }
 
 void CHistoryTrafficFile::SaveTodayOnly() const
 {
-	// ÔöÁ¿±£´æ£ºÖ»¸üÐÂµÚÒ»ÐÐ£¨lines¼ÆÊý£©ºÍµÚ¶þÐÐ£¨½ñÌìµÄ¼ÇÂ¼£©
-	// Ç°Ìá£º½ñÌìµÄ¼ÇÂ¼ÈÕÆÚÕýÈ·£¨³ÌÐò×Ô¼ºÎ¬»¤£¬ÎÞÐè¶ÁÈ¡ÎÄ¼þÅÐ¶Ï£©
-	
-	// Èç¹û½ñÌìµÄ¼ÇÂ¼ÈÕÆÚ²»ÕýÈ·£¬ËµÃ÷ÈÕÆÚ¸Õ¸Ä±ä£¬Ê¹ÓÃÍêÕû±£´æ
-	if (!IsTodayRecord())
-	{
-		Save();
+	if (m_handle == nullptr)
 		return;
-	}
-
-	// ÎÄ¼þ²»´æÔÚÊ±£¬Ê¹ÓÃÍêÕû±£´æ£¨Ê×´Î±£´æ£©
-	if (!CCommon::FileExist(m_file_path.c_str()))
-	{
-		Save();
-		return;
-	}
-
-	// ¶ÁÈ¡ÎÄ¼þÊ£ÓàÐÐ£¨µÚ3ÐÐ¼°Ö®ºó£©£¬ÓÃÓÚÔöÁ¿¸üÐÂ
-	vector<string> remaining_lines;
-	ifstream in_file{ m_file_path };
-	if (in_file.is_open())
-	{
-		string line;
-		int line_num = 0;
-		while (std::getline(in_file, line))
-		{
-			line_num++;
-			if (line_num > 2) // Ìø¹ýÇ°Á½ÐÐ
-			{
-				remaining_lines.push_back(line);
-			}
-		}
-		in_file.close();
-	}
-
-	// Ð´Èë¸üÐÂºóµÄÎÄ¼þ
-	ofstream out_file{ m_file_path };
-	if (!out_file.is_open())
-	{
-		return;
-	}
-
-	// µÚÒ»ÐÐ£ºlines¼ÆÊý£¨½ñÌìµÄ¼ÇÂ¼ + ÀúÊ·¼ÇÂ¼£©
-	size_t total_size = 1 + m_history_traffics.size();
-	char buff[64];
-	sprintf_s(buff, "lines: \"%u\"", static_cast<unsigned int>(total_size));
-	out_file << buff << "\n";
-
-	// µÚ¶þÐÐ£º½ñÌìµÄ¼ÇÂ¼
-	WriteTrafficRecord(out_file, m_today_traffic);
-
-	// Ê£ÓàÐÐ£º´ÓÎÄ¼þ¶ÁÈ¡£¬Ö±½ÓÐ´Èë£¨²»¸ñÊ½»¯£©
-	for (const auto& line : remaining_lines)
-	{
-		out_file << line << "\n";
-	}
-
-	out_file.close();
+	tm_history_set_today_kbytes(m_handle, m_today_traffic.up_kBytes, m_today_traffic.down_kBytes);
+	tm_history_save_today_only(m_handle);
 }
 
 void CHistoryTrafficFile::Load()
 {
-	m_today_traffic = HistoryTraffic{}; // ³õÊ¼»¯½ñÌìµÄ¼ÇÂ¼
-	m_history_traffics.clear(); // Çå¿ÕÀúÊ·¼ÇÂ¼Á´±í
-	InvalidateCache(); // ±ê¼Ç»º´æ¹ýÆÚ
-
-	ifstream file{ m_file_path };
-	string current_line, temp;
-	HistoryTraffic traffic;
-	bool is_first_data_line = true; // ±ê¼ÇÊÇ·ñÊÇµÚÒ»ÌõÊý¾ÝÐÐ£¨½ñÌìµÄ¼ÇÂ¼£©
-	
-	if (CCommon::FileExist(m_file_path.c_str()))
-	{
-		// Ìø¹ýµÚÒ»ÐÐ£¨lines:£©
-		std::getline(file, current_line);
-		
-		while (!file.eof())
-		{
-			std::getline(file, current_line);
-
-			if (current_line.size() < 12)
-			{
-				continue;
-			}
-			temp = current_line.substr(0, 4);
-			traffic.year = atoi(temp.c_str());
-			if (traffic.year < 1900 || traffic.year > 3000)
-			{
-				continue;
-			}
-			temp = current_line.substr(5, 2);
-			traffic.month = atoi(temp.c_str());
-			if (traffic.month < 1 || traffic.month > 12)
-			{
-				continue;
-			}
-			temp = current_line.substr(8, 2);
-			traffic.day = atoi(temp.c_str());
-			if (traffic.day < 1 || traffic.day > 31)
-			{
-				continue;
-			}
-
-			size_t separator_index = current_line.find(L'/', 11);
-			traffic.mixed = (separator_index == wstring::npos);
-			if (traffic.mixed)
-			{
-				temp = current_line.substr(11);
-				traffic.down_kBytes = atoll(temp.c_str());
-				traffic.up_kBytes = 0;
-			}
-			else
-			{
-				temp = current_line.substr(11, separator_index - 11);
-				traffic.up_kBytes = atoll(temp.c_str());
-				temp = current_line.substr(separator_index + 1);
-				traffic.down_kBytes = atoll(temp.c_str());
-			}
-			
-			if (traffic.year > 0 && traffic.month > 0 && traffic.day > 0 && traffic.kBytes() > 0)
-			{
-				if (is_first_data_line)
-				{
-					// µÚÒ»ÌõÊý¾ÝÐÐÊÇ½ñÌìµÄ¼ÇÂ¼
-					m_today_traffic = traffic;
-					is_first_data_line = false;
-				}
-				else
-				{
-					// ÆäÓàÊÇÀúÊ·¼ÇÂ¼£¬²åÈëµ½Á´±í
-					m_history_traffics.push_back(traffic);
-				}
-			}
-		}
-	}
-
-	MormalizeData();
+	if (m_handle == nullptr)
+		return;
+	tm_history_load(m_handle);
+	SyncFromHandle();
 }
 
 void CHistoryTrafficFile::LoadSize()
 {
-	ifstream file{ m_file_path };
-	string current_line, temp;
-	if (CCommon::FileExist(m_file_path.c_str()))
-	{
-		std::getline(file, current_line); // ¶ÁÈ¡µÚÒ»ÐÐ
-		size_t index = current_line.find("lines:");
-		if (index != wstring::npos)
-		{
-			index = current_line.find("\"", index + 6);
-			size_t index1 = current_line.find("\"", index + 1);
-			temp = current_line.substr(index + 1, index1 - index - 1);
-			m_size = atoll(temp.c_str());
-		}
-	}
+	if (m_handle == nullptr)
+		return;
+	tm_history_load_size(m_handle);
+	m_size = tm_history_size(m_handle);
 }
 
 void CHistoryTrafficFile::Merge(const CHistoryTrafficFile& history_traffic, bool ignore_same_data)
 {
-	HistoryTraffic today_traffic = CreateTodayTraffic();
-
-	// ºÏ²¢½ñÌìµÄ¼ÇÂ¼£¨Ö»ºÏ²¢ÈÕÆÚÏàÍ¬µÄ£©
-	// ×¢Òâ£ºÈç¹û ignore_same_data=true£¬ËµÃ÷ÊÇ´Ó±¸·Ý»Ö¸´£¬Ó¦¸ÃÈ¡½Ï´óµÄÖµ¶ø²»ÊÇÀÛ¼Ó£¬±ÜÃâÖØ¸´ÀÛ¼Ó
-	if (HistoryTraffic::DateEqual(m_today_traffic, history_traffic.m_today_traffic))
-	{
-		if (ignore_same_data)
-		{
-			// ´Ó±¸·Ý»Ö¸´Ê±£¬È¡½Ï´óµÄÖµ£¨±ÜÃâÖØ¸´ÀÛ¼Ó£©
-			// ±¸·ÝÎÄ¼þÍ¨³£ÊÇ³ÌÐòÍË³öÊ±µÄÍêÕûÊý¾Ý£¬µ±Ç°ÎÄ¼þ¿ÉÄÜÊÇ³ÌÐòÆô¶¯ºóµÄ²»ÍêÕûÊý¾Ý
-			if (history_traffic.m_today_traffic.up_kBytes > m_today_traffic.up_kBytes)
-			{
-				m_today_traffic.up_kBytes = history_traffic.m_today_traffic.up_kBytes;
-			}
-			if (history_traffic.m_today_traffic.down_kBytes > m_today_traffic.down_kBytes)
-			{
-				m_today_traffic.down_kBytes = history_traffic.m_today_traffic.down_kBytes;
-			}
-		}
-		else
-		{
-			// Õý³£ºÏ²¢Ê±£¬ÀÛ¼ÓÊý¾Ý
-			m_today_traffic.up_kBytes += history_traffic.m_today_traffic.up_kBytes;
-			m_today_traffic.down_kBytes += history_traffic.m_today_traffic.down_kBytes;
-		}
-	}
-
-	// ºÏ²¢ÀúÊ·¼ÇÂ¼Á´±í
-	for (const HistoryTraffic& traffic : history_traffic.m_history_traffics)
-	{
-		// Ìø¹ý"Î´À´"µÄ¼ÇÂ¼£¨ÏµÍ³Ê±¼ä¿ÉÄÜ±»µ÷ÕûÁË£©
-		if (HistoryTraffic::DateGreater(traffic, today_traffic))
-		{
-			continue; // Ìø¹ý"Î´À´"µÄ¼ÇÂ¼
-		}
-
-		if (ignore_same_data)
-		{
-			// Èç¹ûÒªºöÂÔÏàÍ¬ÈÕÆÚµÄÏî£¬Ê¹ÓÃÏßÐÔ²éÕÒ£¨list²»Ö§³ÖËæ»ú·ÃÎÊ£©
-			auto it = std::find_if(m_history_traffics.begin(), m_history_traffics.end(),
-				[&traffic](const HistoryTraffic& existing) {
-					return HistoryTraffic::DateEqual(existing, traffic);
-				});
-			if (it != m_history_traffics.end())
-			{
-				continue; // ÕÒµ½ÏàÍ¬ÈÕÆÚµÄ¼ÇÂ¼£¬Ìø¹ý
-			}
-		}
-		m_history_traffics.push_back(traffic);
-	}
-	
-	MormalizeData();
-	InvalidateCache(); // ±ê¼Ç»º´æ¹ýÆÚ
+	if (m_handle == nullptr || history_traffic.m_handle == nullptr)
+		return;
+	tm_history_merge(m_handle, history_traffic.m_handle, ignore_same_data ? 1 : 0);
+	SyncFromHandle();
 }
 
 void CHistoryTrafficFile::OnDateChanged()
 {
-	// ÈÕÆÚ¸Ä±äÊ±£¬½«½ñÌìµÄ¼ÇÂ¼ÒÆµ½ÀúÊ·¼ÇÂ¼Á´±íµÄÇ°Ãæ£¬È»ºó´´½¨ÐÂµÄ½ñÌìµÄ¼ÇÂ¼
-	
-	// Èç¹û½ñÌìµÄ¼ÇÂ¼ÓÐÊý¾Ý£¬½«ÆäÒÆµ½ÀúÊ·¼ÇÂ¼Á´±í
-	if (m_today_traffic.kBytes() > 0)
-	{
-		m_history_traffics.push_front(m_today_traffic);
-		// Á¢¼´ÅÅÐò£¬È·±£Êý¾ÝÒ»ÖÂÐÔ£¨°´ÈÕÆÚ´Ó´óµ½Ð¡£©
-		if (m_history_traffics.size() >= 2)
-		{
-			m_history_traffics.sort(HistoryTraffic::DateGreater);
-		}
-	}
-	
-	// ´´½¨ÐÂµÄ½ñÌìµÄ¼ÇÂ¼
-	m_today_traffic = CreateTodayTraffic();
-	
-	// ¸üÐÂÍ³¼Æ
-	m_today_up_traffic = 0;
-	m_today_down_traffic = 0;
-	m_size = 1 + m_history_traffics.size();
-	InvalidateCache(); // ±ê¼Ç»º´æ¹ýÆÚ
+	if (m_handle == nullptr)
+		return;
+	tm_history_on_date_changed(m_handle);
+	SyncFromHandle();
 }
 
-void CHistoryTrafficFile::MormalizeData()
+void CHistoryTrafficFile::SetTodayTrafficKb(unsigned __int64 up_kbytes, unsigned __int64 down_kbytes)
 {
-	HistoryTraffic today_traffic = CreateTodayTraffic();
-
-	// ÏÈ¶ÔÀúÊ·¼ÇÂ¼Á´±íÅÅÐò£¨°´ÈÕÆÚ´Ó´óµ½Ð¡£©£¬ÒÔ±ãºóÐø²éÕÒºÍºÏ²¢
-	if (m_history_traffics.size() >= 2)
-	{
-		m_history_traffics.sort(HistoryTraffic::DateGreater);
-
-		// ºÏ²¢ÏàÍ¬ÈÕÆÚµÄ¼ÇÂ¼
-		auto it = m_history_traffics.begin();
-		while (it != m_history_traffics.end())
-		{
-			auto next_it = it;
-			++next_it;
-			if (next_it != m_history_traffics.end() && HistoryTraffic::DateEqual(*it, *next_it))
-			{
-				it->up_kBytes += next_it->up_kBytes;
-				it->down_kBytes += next_it->down_kBytes;
-				m_history_traffics.erase(next_it);
-			}
-			else
-			{
-				++it;
-			}
-		}
-	}
-
-	// ÇåÀíÈÕÆÚÍíÓÚµ±Ç°ÈÕÆÚµÄÀúÊ·¼ÇÂ¼£¨ÏµÍ³Ê±¼ä¿ÉÄÜ±»µ÷ÕûÁË£©
-	// ÀúÊ·¼ÇÂ¼Ó¦¸Ã¶¼ÊÇ¹ýÈ¥µÄÈÕÆÚ£¬²»Ó¦¸ÃÓÐÎ´À´µÄÈÕÆÚ
-	if (!m_history_traffics.empty())
-	{
-		auto it = m_history_traffics.begin();
-		while (it != m_history_traffics.end())
-		{
-			// Èç¹ûÀúÊ·¼ÇÂ¼µÄÈÕÆÚÍíÓÚ½ñÌì£¬ËµÃ÷ÊÇ"Î´À´"µÄ¼ÇÂ¼£¬Ó¦¸ÃÉ¾³ý
-			if (HistoryTraffic::DateGreater(*it, today_traffic))
-			{
-				it = m_history_traffics.erase(it);
-			}
-			else
-			{
-				++it;
-			}
-		}
-	}
-
-	// Èç¹û m_today_traffic µÄÈÕÆÚÒ²ÍíÓÚµ±Ç°ÈÕÆÚ£¬ËµÃ÷ÏµÍ³Ê±¼ä±»µ÷ÕûÁË£¬Ó¦¸ÃÖØÖÃ
-	if (HistoryTraffic::DateGreater(m_today_traffic, today_traffic))
-	{
-		// Èç¹û½ñÌìµÄ¼ÇÂ¼ÓÐÊý¾Ý£¬Ó¦¸Ã½«ÆäÒÆµ½ÀúÊ·¼ÇÂ¼£¨µ«ÈÕÆÚÍíÓÚ½ñÌì£¬»á±»ÉÏÃæµÄÇåÀíÂß¼­É¾³ý£©
-		// Ö±½ÓÖØÖÃÎª½ñÌìµÄ¼ÇÂ¼
-		m_today_traffic = today_traffic;
-	}
-
-	// ÔÚÀúÊ·¼ÇÂ¼ÖÐ²éÕÒ½ñÌìµÄ¼ÇÂ¼£¨¿ÉÄÜÀúÊ·¼ÇÂ¼ÖÐ°üº¬ÁË½ñÌìµÄÊý¾Ý£©
-	auto it = std::find_if(m_history_traffics.begin(), m_history_traffics.end(),
-		[&today_traffic](const HistoryTraffic& traffic) {
-			return HistoryTraffic::DateEqual(traffic, today_traffic);
-		});
-
-	if (it != m_history_traffics.end())
-	{
-		// ÀúÊ·¼ÇÂ¼ÖÐÕÒµ½ÁË½ñÌìµÄ¼ÇÂ¼
-		if (HistoryTraffic::DateEqual(m_today_traffic, today_traffic))
-		{
-			// Èç¹û m_today_traffic Ò²ÊÇ½ñÌìµÄ£¬ºÏ²¢Êý¾Ý£¨±ÜÃâÊý¾Ý¶ªÊ§£©
-			m_today_traffic.up_kBytes += it->up_kBytes;
-			m_today_traffic.down_kBytes += it->down_kBytes;
-		}
-		else
-		{
-			// Èç¹û m_today_traffic ²»ÊÇ½ñÌìµÄ£¬ÓÃÀúÊ·¼ÇÂ¼ÖÐµÄÌæ»»
-			m_today_traffic = *it;
-		}
-		// ´ÓÀúÊ·¼ÇÂ¼ÖÐÉ¾³ý½ñÌìµÄ¼ÇÂ¼£¨ÒòÎªÓ¦¸ÃÖ»ÔÚ m_today_traffic ÖÐ£©
-		m_history_traffics.erase(it);
-	}
-	else if (!HistoryTraffic::DateEqual(m_today_traffic, today_traffic))
-	{
-		// ÀúÊ·¼ÇÂ¼ÖÐÃ»ÓÐ½ñÌìµÄ¼ÇÂ¼£¬ÇÒ m_today_traffic Ò²²»ÊÇ½ñÌìµÄ
-		// Èç¹û m_today_traffic ÓÐÊý¾Ý£¬Ó¦¸Ã½«ÆäÒÆµ½ÀúÊ·¼ÇÂ¼Á´±í
-		if (m_today_traffic.kBytes() > 0)
-		{
-			m_history_traffics.push_front(m_today_traffic);
-			// ÖØÐÂÅÅÐò£¨ÒòÎª²åÈëÁËÐÂ¼ÇÂ¼£©
-			if (m_history_traffics.size() >= 2)
-			{
-				m_history_traffics.sort(HistoryTraffic::DateGreater);
-			}
-		}
-		// ´´½¨ÐÂµÄ½ñÌìµÄ¼ÇÂ¼
-		m_today_traffic = today_traffic;
-	}
-
-	// ¸üÐÂ½ñÌìµÄÁ÷Á¿Í³¼Æ
-	m_today_up_traffic = static_cast<__int64>(m_today_traffic.up_kBytes) * 1024;
-	m_today_down_traffic = static_cast<__int64>(m_today_traffic.down_kBytes) * 1024;
-	m_today_traffic.mixed = false;
-
-	// ¸üÐÂ×Ü¼ÇÂ¼Êý
-	m_size = 1 + m_history_traffics.size();
-	InvalidateCache(); // ±ê¼Ç»º´æ¹ýÆÚ
+	m_today_traffic.up_kBytes = up_kbytes;
+	m_today_traffic.down_kBytes = down_kbytes;
+	if (m_handle != nullptr)
+		tm_history_set_today_kbytes(m_handle, up_kbytes, down_kbytes);
+	m_cache_dirty = true;
 }

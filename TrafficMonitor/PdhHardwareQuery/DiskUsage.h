@@ -1,7 +1,10 @@
 ﻿#pragma once
-#include "PdhQuery.h"
+#include "CoreBridge.h"
+#include <vector>
+#include <string>
 
-class CPdhDiskUsage : public CPdhQuery
+// 物理磁盘利用率监控类（核心逻辑由 Rust 核心库 tm_core 实现）
+class CPdhDiskUsage
 {
 public:
     CPdhDiskUsage();
@@ -22,13 +25,7 @@ public:
     bool IsAvailable() const { return m_isAvailable; }
 
 private:
-    // 从计数器实例提取磁盘名称
-    void ExtractDiskNames();
-
-    // 处理空闲时间
-    int CalculateUtilization(double idleTime) const;
-
-private:
+    TmDiskUsage* m_handle{ nullptr };
     bool m_isAvailable{ false };
     std::vector<CString> m_diskNames;  // 磁盘名称列表，按PDH返回顺序
 };

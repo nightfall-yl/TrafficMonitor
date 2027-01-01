@@ -1,40 +1,15 @@
 ﻿#pragma once
-#include <Pdh.h>
-#include <PdhMsg.h>
-#include "PdhQuery.h"
+#include "CoreBridge.h"
 
-class CPdhCPUUsage : public CPdhQuery
-{
-public:
-    CPdhCPUUsage();
-
-    ~CPdhCPUUsage()
-    {
-    }
-
-    bool GetCPUUsage(int& cpu_usage);
-
-};
-
-//////////////////////////////////////////////////////////////////////////////////
+// CPU 利用率采集（核心逻辑由 Rust 核心库 tm_core 实现）
 class CCPUUsage
 {
 public:
     CCPUUsage();
-
-    ~CCPUUsage()
-    {}
+    ~CCPUUsage();
 
     int GetCpuUsage(bool use_cpu_time);
 
 private:
-    int GetCpuUsageByGetSystemTimes();
-
-private:
-
-    FILETIME m_preidleTime{};
-    FILETIME m_prekernelTime{};
-    FILETIME m_preuserTime{};
-
-    CPdhCPUUsage m_pdh_cup_usage_query;
+    TmCpuUsage* m_handle{ nullptr };
 };

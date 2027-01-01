@@ -4,106 +4,62 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+env:
+  TM_VERSION: '1.86.1'
+
 jobs:
 
-  x64_build:
+  x64_release:
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v3
-      
+    - uses: actions/checkout@v4
+
+    - name: Setup Rust toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: x86_64-pc-windows-msvc
+
+    - name: Build Rust core (x64)
+      working-directory: core
+      run: cargo build --release --target x86_64-pc-windows-msvc
+
     - name: Add msbuild to PATH
       uses: microsoft/setup-msbuild@v2
-      
-    - name: Run msbuild
-      run: msbuild TrafficMonitor_Lite.sln -p:configuration="Release (lite)" -p:platform=x64 -p:platformToolset=v143
-      
-    - name: Get current time
-      uses: josStorer/get-current-time@v2.0.2
-      id: current-time
-      with:
-        format: YYYYMMDD_HHmmss
-        utcOffset: "+08:00"
-      
-    - name : Upload artifact
+
+    - name: Prepare tm_core for MSVC linking
+      shell: pwsh
+      run: |
+        $out = "Bin/x64/Release"
+        New-Item -ItemType Directory -Force -Path $out | Out-Null
+        $bin = "core/target/x86_64-pc-windows-msvc/release"
+        Copy-Item "$bin/tm_core.dll" "$out/tm_core.dll" -Force
+        $lib = Get-ChildItem $bin -Filter "tm_core*.lib" | Select-Object -First 1
+        if (-not $lib) { throw "tm_core import library not found" }
+        Copy-Item $lib.FullName "$out/tm_core.lib" -Force
+
+    - name: Run msbuild (x64 standard Release)
+      run: msbuild TrafficMonitor.sln -p:configuration=Release -p:platform=x64 -p:platformToolset=v143 -m
+
+    - name: Install Inno Setup
+      run: choco install innosetup -y --no-progress
+
+    - name: Build installer
+      shell: pwsh
+      run: |
+        & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\TrafficMonitor.iss"
+        if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+    - name: Upload installer
       uses: actions/upload-artifact@v4
       with:
-        name: x64_${{ steps.current-time.outputs.formattedTime }}_TrafficMonitor
+        name: TrafficMonitor_Setup_${{ env.TM_VERSION }}_x64
+        path: installer/Output/TrafficMonitor_Setup_${{ env.TM_VERSION }}_x64.exe
+
+    - name: Upload portable files
+      uses: actions/upload-artifact@v4
+      with:
+        name: TrafficMonitor_${{ env.TM_VERSION }}_x64
         path: |
-          Bin/x64/Release (lite)/TrafficMonitor.exe
-          Bin/x64/Release (lite)/*.dll
-
-    - name : Upload pdb files
-      uses: actions/upload-artifact@v4
-      with:
-        name: x64_${{ steps.current-time.outputs.formattedTime }}_pdb
-        path: Bin/x64/Release (lite)/*.pdb
-
-  x86_build:
-    runs-on: windows-latest
-
-    steps:
-    - uses: actions/checkout@v3
-      
-    - name: Add msbuild to PATH
-      uses: microsoft/setup-msbuild@v2
-      
-    - name: Run msbuild
-      run: msbuild TrafficMonitor_Lite.sln -p:configuration="Release (lite)" -p:platform=x86 -p:platformToolset=v143
-      
-    - name: Get current time
-      uses: josStorer/get-current-time@v2.0.2
-      id: current-time
-      with:
-        format: YYYYMMDD_HHmmss
-        utcOffset: "+08:00"
-      
-    - name : Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: x86_${{ steps.current-time.outputs.formattedTime }}_TrafficMonitor
-        path: |
-          Bin/Release (lite)/TrafficMonitor.exe
-          Bin/Release (lite)/*.dll
-      
-    - name : Upload pdb files
-      uses: actions/upload-artifact@v4
-      with:
-        name: x86_${{ steps.current-time.outputs.formattedTime }}_pdb
-        path: Bin/Release (lite)/*.pdb
-
-  arm64ec_build:
-    runs-on: windows-latest
-
-    steps:
-    - uses: actions/checkout@v3
-      
-    - name: Add msbuild to PATH
-      uses: microsoft/setup-msbuild@v2
-      
-    - name: Run msbuild
-      run: msbuild TrafficMonitor_Lite.sln -p:configuration="Release (lite)" -p:platform=ARM64EC -p:platformToolset=v143
-      
-    - name: Get current time
-      uses: josStorer/get-current-time@v2.0.2
-      id: current-time
-      with:
-        format: YYYYMMDD_HHmmss
-        utcOffset: "+08:00"
-
-    # - name: Move dll file path 
-    #   run: mv Bin/x64/Release/*.dll  Bin/ARM64EC/Release/
-
-    - name : Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: arm64EC_${{ steps.current-time.outputs.formattedTime }}_TrafficMonitor
-        path: |
-          Bin/ARM64EC/Release (lite)/TrafficMonitor.exe
-          Bin/ARM64EC/Release (lite)/*.dll
-
-    - name : Upload pdb files
-      uses: actions/upload-artifact@v4
-      with:
-        name: arm64EC_${{ steps.current-time.outputs.formattedTime }}_pdb
-        path: Bin/ARM64EC/Release (lite)/*.pdb
+          Bin/x64/Release/TrafficMonitor.exe
+          Bin/x64/Release/*.dll

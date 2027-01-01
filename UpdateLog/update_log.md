@@ -1,6 +1,14 @@
 **简体中文 | [繁體中文](./update_log_zh-tw.md) | [English](./update_log_en-us.md)**
 
 # TrafficMonitor 更新日志
+
+## V1.86.1 (2027/01/01)
+
+**功能新增**
+
+- 核心逻辑迁移到 Rust 动态库 `tm_core.dll`：历史流量读写统计、INI 配置读写、皮肤 XML 解析、网络连接枚举与网速计算、CPU/内存/GPU/磁盘利用率采集均由 Rust 实现，MFC 界面壳与插件接口保持不变，现有插件二进制兼容。
+- 新增 Inno Setup 安装程序（64 位标准版）：默认安装到 `Program Files\TrafficMonitor`，创建开始菜单/桌面快捷方式，升级安装保留原有配置与历史流量数据，卸载时可选择是否删除数据。
+
 ## V1.86 (2026/03/29)
 
 **功能新增**

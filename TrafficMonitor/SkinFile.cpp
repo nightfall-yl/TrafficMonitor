@@ -1,5 +1,6 @@
 ﻿#include "stdafx.h"
 #include "SkinFile.h"
+#include "CoreBridge.h"
 #include "Common.h"
 #include "FilePathHelper.h"
 #include "TrafficMonitor.h"
@@ -155,137 +156,137 @@ bool CSkinFile::Load(const wstring& skin_name)
     return CCommon::FileExist(file_path.c_str());
 }
 
+static bool TryGetDisplayItemByNodeName(const std::string& node_name, DisplayItem& display_item)
+{
+    for (auto item : AllDisplayItems)
+    {
+        if (node_name == CSkinFile::GetDisplayItemXmlNodeName(item))
+        {
+            display_item = item;
+            return true;
+        }
+    }
+    return false;
+}
+
+static CSkinFile::LayoutItem LayoutItemFromRust(const TmSkinItemC& item)
+{
+    CSkinFile::LayoutItem layout_item;
+    layout_item.x = theApp.DPI(item.x);
+    layout_item.y = theApp.DPI(item.y);
+    layout_item.width = theApp.DPI(item.width);
+    layout_item.align = static_cast<CSkinFile::Alignment>(item.align);
+    layout_item.show = item.show != 0;
+    return layout_item;
+}
+
+static CSkinFile::Layout SkinLayoutFromRust(const TmSkin* skin, int which, const std::map<std::string, std::string>& plugin_map)
+{
+    CSkinFile::Layout layout;
+    int width{};
+    int height{};
+    int count = tm_skin_get_layout_info(skin, which, &width, &height);
+    layout.width = theApp.DPI(width);
+    layout.height = theApp.DPI(height);
+    for (int i = 0; i < count; i++)
+    {
+        TmSkinItemC item{};
+        tm_skin_get_layout_item(skin, which, i, &item);
+        std::wstring node_w = (item.node != nullptr) ? TmTakeWide(item.node) : std::wstring();
+        std::string node = CCommon::UnicodeToStr(node_w.c_str(), false);
+
+        DisplayItem display_item;
+        if (TryGetDisplayItemByNodeName(node, display_item))
+        {
+            layout.layout_items[display_item] = LayoutItemFromRust(item);
+        }
+
+        auto map_iter = plugin_map.find(node);
+        if (map_iter != plugin_map.end() && !map_iter->second.empty())
+        {
+            wstring plugin_id = CCommon::StrToUnicode(map_iter->second.c_str(), true);
+            for (const auto& plugin_item : theApp.m_plugins.GetPluginItems())
+            {
+                if (plugin_item != nullptr && plugin_id == plugin_item->GetItemId())
+                {
+                    layout.layout_items[plugin_item] = LayoutItemFromRust(item);
+                    break;
+                }
+            }
+        }
+    }
+    return layout;
+}
+
 bool CSkinFile::LoadFromXml(const wstring& file_path)
 {
     m_skin_info = SkinInfo();
     m_layout_info = LayoutInfo();
     m_preview_info = PreviewInfo();
-    std::map<std::string, std::wstring> display_text_map;  //显示项目的文本和xml节点的映射关系。key是xml节点，value是显示文本
+    m_plugin_map.clear();
 
-    tinyxml2::XMLDocument doc;
-    if (CTinyXml2Helper::LoadXmlFile(doc, file_path.c_str()))
-    {
-        CTinyXml2Helper::IterateChildNode(doc.FirstChildElement(), [&](tinyxml2::XMLElement* child) {
-            string ele_name = CTinyXml2Helper::ElementName(child);
-            //读取皮肤信息
-            if (ele_name == "skin")
-            {
-                CTinyXml2Helper::IterateChildNode(child, [&](tinyxml2::XMLElement* skin_item) {
-                    string skin_item_name = CTinyXml2Helper::ElementName(skin_item);
-                    //文本颜色
-                    if (skin_item_name == "text_color")
-                    {
-                        string str_text_color = CTinyXml2Helper::ElementText(skin_item);
-                        std::vector<string> split_result;
-                        CCommon::StringSplit(str_text_color, L',', split_result);
-                        for (const auto& str : split_result)
-                        {
-                            m_skin_info.text_color.push_back(atoi(str.c_str()));
-                        }
-                        if (m_skin_info.text_color.size() < theApp.m_plugins.AllDisplayItemsWithPlugins().size())
-                        {
-                            COLORREF default_color{};
-                            if (!m_skin_info.text_color.empty())
-                                default_color = m_skin_info.text_color.front();
-                            m_skin_info.text_color.resize(theApp.m_plugins.AllDisplayItemsWithPlugins().size(), default_color);
-                        }
-                    }
-                    //指定每个项目的颜色
-                    else if (skin_item_name == "specify_each_item_color")
-                    {
-                        m_skin_info.specify_each_item_color = CTinyXml2Helper::StringToBool(CTinyXml2Helper::ElementText(skin_item));
-                    }
-                    //皮肤作者
-                    else if (skin_item_name == "skin_author")
-                    {
-                        m_skin_info.skin_author = CCommon::StrToUnicode(CTinyXml2Helper::ElementText(skin_item), true);
-                    }
-                    //字体
-                    else if (skin_item_name == "font")
-                    {
-                        m_skin_info.font_info.name = CCommon::StrToUnicode(CTinyXml2Helper::ElementAttribute(skin_item, "name"), true).c_str();
-                        m_skin_info.font_info.size = atoi(CTinyXml2Helper::ElementAttribute(skin_item, "size"));
-                        int font_style = atoi(CTinyXml2Helper::ElementAttribute(skin_item, "style"));
-                        m_skin_info.font_info.bold = CCommon::GetNumberBit(font_style, 0);
-                        m_skin_info.font_info.italic = CCommon::GetNumberBit(font_style, 1);
-                        m_skin_info.font_info.underline = CCommon::GetNumberBit(font_style, 2);
-                        m_skin_info.font_info.strike_out = CCommon::GetNumberBit(font_style, 3);
-                    }
-                    else if (skin_item_name == "display_text")
-                    {
-                        //这里先保存所有显示文本到display_text_map
-                        CTinyXml2Helper::IterateChildNode(skin_item, [&](tinyxml2::XMLElement* display_text_item) {
-                            string item_name = CTinyXml2Helper::ElementName(display_text_item);
-                            wstring item_text = CCommon::StrToUnicode(CTinyXml2Helper::ElementText(display_text_item), true);
-                            display_text_map[item_name] = item_text;
-                        });
-                    }
-                });
-            }
-            //布局信息
-            else if (ele_name == "layout")
-            {
-                m_layout_info.text_height = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(child, "text_height")));
-                m_layout_info.no_label = CTinyXml2Helper::StringToBool(CTinyXml2Helper::ElementAttribute(child, "no_label"));
-                CTinyXml2Helper::IterateChildNode(child, [this](tinyxml2::XMLElement* ele_layout) {
-                    string str_layout = CTinyXml2Helper::ElementName(ele_layout);
-                    if (str_layout == "layout_l")
-                        m_layout_info.layout_l = LayoutFromXmlNode(ele_layout);
-                    else if (str_layout == "layout_s")
-                        m_layout_info.layout_s = LayoutFromXmlNode(ele_layout);
-                });
-            }
-            //预览图
-            else if (ele_name == "preview")
-            {
-                m_preview_info.width = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(child, "width")));
-                m_preview_info.height = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(child, "height")));
-                CTinyXml2Helper::IterateChildNode(child, [this](tinyxml2::XMLElement* ele_priview_item) {
-                    string str_item_name = CTinyXml2Helper::ElementName(ele_priview_item);
-                    if (str_item_name == "l")
-                    {
-                        m_preview_info.l_pos.x = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(ele_priview_item, "x")));
-                        m_preview_info.l_pos.y = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(ele_priview_item, "y")));
-                    }
-                    else if (str_item_name == "s")
-                    {
-                        m_preview_info.s_pos.x = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(ele_priview_item, "x")));
-                        m_preview_info.s_pos.y = theApp.DPI(atoi(CTinyXml2Helper::ElementAttribute(ele_priview_item, "y")));
-                    }
-                });
-            }
-            //插件名称映射
-            else if (ele_name == "plugin_map")
-            {
-                CTinyXml2Helper::IterateChildNode(child, [this](tinyxml2::XMLElement* plugin_item) {
-                    string ele_name = CTinyXml2Helper::ElementName(plugin_item);
-                    string ele_text = CTinyXml2Helper::ElementText(plugin_item);
-                    m_plugin_map[ele_name] = ele_text;
-                });
-            }
-        });
-    }
-    else
-    {
-        //xml解析失败
+    // 皮肤 XML 解析由 Rust 核心库（tm_core）完成
+    TmSkin* skin = tm_skin_parse_xml(reinterpret_cast<const tm_wchar*>(file_path.c_str()));
+    if (skin == nullptr)
         return false;
+
+    // 插件节点名 -> 插件ID 映射
+    int plugin_map_count = tm_skin_get_plugin_map_count(skin);
+    for (int i = 0; i < plugin_map_count; i++)
+    {
+        tm_wchar* node_ptr = nullptr;
+        tm_wchar* id_ptr = nullptr;
+        tm_skin_get_plugin_map(skin, i, &node_ptr, &id_ptr);
+        std::wstring node_w = (node_ptr != nullptr) ? TmTakeWide(node_ptr) : std::wstring();
+        std::wstring id_w = (id_ptr != nullptr) ? TmTakeWide(id_ptr) : std::wstring();
+        m_plugin_map[CCommon::UnicodeToStr(node_w.c_str())] = CCommon::UnicodeToStr(id_w.c_str());
     }
 
-    //载入显示文本
-    for (const auto& display_text_item : display_text_map)
+    // 文本颜色
+    int text_color_count = tm_skin_text_color_count(skin);
+    for (int i = 0; i < text_color_count; i++)
     {
-        std::string node_name = display_text_item.first;
-        std::wstring item_text = display_text_item.second;
-        //查找内建显示项目
-        for (auto display_item : AllDisplayItems)
+        m_skin_info.text_color.push_back(tm_skin_text_color_at(skin, i));
+    }
+    if (m_skin_info.text_color.size() < theApp.m_plugins.AllDisplayItemsWithPlugins().size())
+    {
+        COLORREF default_color{};
+        if (!m_skin_info.text_color.empty())
+            default_color = m_skin_info.text_color.front();
+        m_skin_info.text_color.resize(theApp.m_plugins.AllDisplayItemsWithPlugins().size(), default_color);
+    }
+
+    // 指定每个项目的颜色
+    m_skin_info.specify_each_item_color = tm_skin_get_specify_each_item_color(skin) != 0;
+    // 皮肤作者
+    m_skin_info.skin_author = TmTakeWide(tm_skin_get_skin_author(skin));
+    // 字体
+    m_skin_info.font_info.name = TmTakeWide(tm_skin_get_font_name(skin)).c_str();
+    m_skin_info.font_info.size = tm_skin_get_font_size(skin);
+    int font_style = tm_skin_get_font_style(skin);
+    m_skin_info.font_info.bold = CCommon::GetNumberBit(font_style, 0);
+    m_skin_info.font_info.italic = CCommon::GetNumberBit(font_style, 1);
+    m_skin_info.font_info.underline = CCommon::GetNumberBit(font_style, 2);
+    m_skin_info.font_info.strike_out = CCommon::GetNumberBit(font_style, 3);
+
+    // 显示文本
+    int display_text_count = tm_skin_get_display_text_count(skin);
+    for (int i = 0; i < display_text_count; i++)
+    {
+        tm_wchar* node_ptr = nullptr;
+        tm_wchar* text_ptr = nullptr;
+        tm_skin_get_display_text(skin, i, &node_ptr, &text_ptr);
+        std::wstring node_w = (node_ptr != nullptr) ? TmTakeWide(node_ptr) : std::wstring();
+        std::wstring item_text = (text_ptr != nullptr) ? TmTakeWide(text_ptr) : std::wstring();
+        std::string node_name = CCommon::UnicodeToStr(node_w.c_str(), false);
+
+        // 查找内建显示项目
+        DisplayItem display_item;
+        if (TryGetDisplayItemByNodeName(node_name, display_item))
         {
-            if (node_name == CSkinFile::GetDisplayItemXmlNodeName(display_item))
-            {
-                m_skin_info.display_text.Get(display_item) = item_text;
-                break;
-            }
+            m_skin_info.display_text.Get(display_item) = item_text;
         }
-        //查找插件项目
+        // 查找插件项目
         for (const auto& item : m_plugin_map)
         {
             if (node_name == item.first && !item.second.empty())
@@ -294,9 +295,30 @@ bool CSkinFile::LoadFromXml(const wstring& file_path)
                 IPluginItem* plugin_item = theApp.m_plugins.GetItemById(plugin_id);
                 if (plugin_item != nullptr)
                     m_skin_info.display_text.Get(plugin_item) = item_text;
+                break;
             }
         }
     }
+
+    // 布局信息
+    m_layout_info.text_height = theApp.DPI(tm_skin_get_text_height(skin));
+    m_layout_info.no_label = tm_skin_get_no_label(skin) != 0;
+    m_layout_info.layout_l = SkinLayoutFromRust(skin, 0, m_plugin_map);
+    m_layout_info.layout_s = SkinLayoutFromRust(skin, 1, m_plugin_map);
+
+    // 预览图
+    int preview_width{};
+    int preview_height{};
+    int lx{}, ly{}, sx{}, sy{};
+    tm_skin_get_preview(skin, &preview_width, &preview_height, &lx, &ly, &sx, &sy);
+    m_preview_info.width = theApp.DPI(preview_width);
+    m_preview_info.height = theApp.DPI(preview_height);
+    m_preview_info.l_pos.x = theApp.DPI(lx);
+    m_preview_info.l_pos.y = theApp.DPI(ly);
+    m_preview_info.s_pos.x = theApp.DPI(sx);
+    m_preview_info.s_pos.y = theApp.DPI(sy);
+
+    tm_skin_destroy(skin);
     return true;
 }
 

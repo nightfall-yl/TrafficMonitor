@@ -1,10 +1,17 @@
-#pragma once
+ï»¿#pragma once
 #include "CommonData.h"
+#include "CoreBridge.h"
+
+// ÀúÊ·Á÷Á¿ÎÄ¼ş¶ÁĞ´¡£ºËĞÄÂß¼­ÓÉ Rust ºËĞÄ¿â£¨tm_core£©ÊµÏÖ£¬
+// ±¾Àà±£ÁôÔ­ÓĞ½Ó¿ÚÓëÄÚ´æ¾µÏñ£¬½çÃæ/Í³¼Æ´úÂëÎŞĞè¸Ä¶¯¡£
 class CHistoryTrafficFile
 {
 public:
 	CHistoryTrafficFile(const wstring& file_path);
 	~CHistoryTrafficFile();
+
+	CHistoryTrafficFile(const CHistoryTrafficFile&) = delete;
+	CHistoryTrafficFile& operator=(const CHistoryTrafficFile&) = delete;
 
 	void Save() const;
 	void SaveTodayOnly() const;	// ½ö¸üĞÂµÚÒ»ĞĞ£¨lines¼ÆÊı£©ºÍ½ñÌìµÄ¼ÇÂ¼£¨µÚ¶şĞĞ£©£¬ÓÃÓÚÆµ·±±£´æÊ±¼õÉÙI/O
@@ -14,39 +21,38 @@ public:
 	void OnDateChanged();		//ÈÕÆÚ¸Ä±äÊ±µ÷ÓÃ£¬½«½ñÌìµÄ¼ÇÂ¼ÒÆµ½ÀúÊ·¼ÇÂ¼£¬´´½¨ĞÂµÄ½ñÌìµÄ¼ÇÂ¼
 
 	const wstring& GetFilePath() const { return m_file_path; }
-	const void SetFilePath(const wstring& file_path) { m_file_path = file_path; }
-	
-	// »ñÈ¡ÍêÕûÁ÷Á¿ÁĞ±í£¨ÓÃÓÚÍ³¼Æ¹¦ÄÜ£©£¬·µ»ØdequeÒıÓÃÒÔ¼æÈİÏÖÓĞ´úÂë
+	const void SetFilePath(const wstring& file_path);
+
+	// »ñÈ¡ÍêÕûÁ÷Á¿ÁĞ±í£¨ÓÃÓÚÍ³¼Æ¹¦ÄÜ£©
 	deque<HistoryTraffic>& GetTraffics() { if (m_cache_dirty) UpdateCache(); return m_traffics_cache; }
 	const deque<HistoryTraffic>& GetTraffics() const { if (m_cache_dirty) UpdateCache(); return m_traffics_cache; }
-	
+
 	// »ñÈ¡½ñÌìµÄ¼ÇÂ¼£¨µÚÒ»Ìõ£©
 	HistoryTraffic& GetTodayTraffic() { return m_today_traffic; }
 	const HistoryTraffic& GetTodayTraffic() const { return m_today_traffic; }
-	
+
 	// »ñÈ¡ÀúÊ·¼ÇÂ¼Á´±í
 	const list<HistoryTraffic>& GetHistoryTraffics() const { return m_history_traffics; }
-	
+
 	__int64 GetTodayUpTraffic() const { return m_today_up_traffic; }
 	__int64 GetTodayDownTraffic() const { return m_today_down_traffic; }
 	size_t Size() const { return m_size; }
 
+	// Ğ´Èë½ñÌìµÄ¼ÇÂ¼£¨Ìæ´ú¶ÔÍâ²¿ÒıÓÃ `GetTodayTraffic().up_kBytes = ...` µÄÖ±½ÓĞŞ¸Ä£©
+	void SetTodayTrafficKb(unsigned __int64 up_kbytes, unsigned __int64 down_kbytes);
+
 private:
-	void MormalizeData();		//½«ÀúÊ·Á÷Á¿Êı¾İÅÅĞò²¢ºÏ²¢ÏàÍ¬Ïî
-	bool IsTodayRecord() const;	//¼ì²é½ñÌìµÄ¼ÇÂ¼ÈÕÆÚÊÇ·ñÕıÈ·
 	void UpdateCache() const;	//¸üĞÂ»º´æ£¨ÓÃÓÚÍ³¼Æ¹¦ÄÜ£©
-	void WriteTrafficRecord(ofstream& file, const HistoryTraffic& traffic) const;	//Ğ´ÈëÒ»ÌõÁ÷Á¿¼ÇÂ¼µ½ÎÄ¼ş
-	HistoryTraffic CreateTodayTraffic() const;	//´´½¨½ñÌìµÄ¼ÇÂ¼£¨ÈÕÆÚÎªµ±Ç°ÈÕÆÚ£¬Á÷Á¿Îª0£©
-	void InvalidateCache() const { m_cache_dirty = true; }	//±ê¼Ç»º´æ¹ıÆÚ
+	void SyncFromHandle();		//´ÓºËĞÄ¿â¾ä±úÍ¬²½ÄÚ´æ¾µÏñ
 
 private:
 	wstring m_file_path;
-	HistoryTraffic m_today_traffic;        // ½ñÌìµÄ¼ÇÂ¼£¨µ¥¶À´æ´¢£¬Æµ·±¸üĞÂ£©
-	list<HistoryTraffic> m_history_traffics;	// ÀúÊ·¼ÇÂ¼Á´±í£¨°´ÈÕÆÚ´Ó´óµ½Ğ¡ÅÅĞò£©
-	mutable deque<HistoryTraffic> m_traffics_cache;	// »º´æ£ººÏ²¢ºóµÄÍêÕûÁĞ±í£¨ÓÃÓÚÍ³¼Æ¹¦ÄÜ£¬°´Ğè¸üĞÂ£©
-	mutable bool m_cache_dirty{ true };	// »º´æÊÇ·ñ¹ıÆÚ£¨ĞèÒª¸üĞÂ£©
-	__int64 m_today_up_traffic{};	//½ñÌìÒÑÊ¹ÓÃµÄÉÏ´«Á÷Á¿
-	__int64 m_today_down_traffic{};	//½ñÌìÒÑÊ¹ÓÃµÄÏÂÔØÁ÷Á¿
-	size_t m_size{};				//Á÷Á¿Êı¾İµÄÊıÁ¿
+	HistoryTraffic m_today_traffic{};
+	list<HistoryTraffic> m_history_traffics;
+	mutable deque<HistoryTraffic> m_traffics_cache;
+	mutable bool m_cache_dirty{ true };
+	__int64 m_today_up_traffic{};
+	__int64 m_today_down_traffic{};
+	size_t m_size{};
+	TmHistoryFile* m_handle{ nullptr };
 };
-

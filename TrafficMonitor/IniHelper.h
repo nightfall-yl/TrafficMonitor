@@ -2,7 +2,9 @@
 //使用时将ini文件路径通过构造函数参数传递
 //在向ini文件写入数据时，需要在最后调用Save()函数以将更改保存到文件
 //默认以UTF8_BOM编码保存，如果要以ANSI保存，请调用SetSaveAsUTF8(false);
+//核心解析与序列化逻辑由 Rust 核心库（tm_core）实现，本类仅做接口封装。
 #pragma once
+#include "CoreBridge.h"
 
 class CIniHelper
 {
@@ -15,6 +17,9 @@ public:
     CIniHelper(UINT id, bool is_utf8 = true);
     CIniHelper();
 	~CIniHelper();
+
+    CIniHelper(const CIniHelper&) = delete;
+    CIniHelper& operator=(const CIniHelper&) = delete;
 
     void FromDirectString(const wstring& str_content);
 
@@ -49,10 +54,9 @@ protected:
 	wstring m_ini_str;
 	bool m_save_as_utf8{ true };		//是否以及UTF8编码保存
 
-    static void UnEscapeString(wstring& str);
     void _WriteString(const wchar_t* AppName, const wchar_t* KeyName, const wstring& str);
 	bool _GetString(const wchar_t* AppName, const wchar_t* KeyName, wstring& str) const;
 
-    static wstring MergeStringList(const vector<wstring>& values);
-    static void SplitStringList(vector<wstring>& values, const wstring& str_value);
+private:
+    TmIni* m_handle{ nullptr };
 };

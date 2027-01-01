@@ -1,6 +1,14 @@
 **[简体中文](./update_log.md) | [繁體中文](./update_log_zh-tw.md) | English**
 
 # TrafficMonitor Update log
+
+## V1.86.1 (2027/01/01)
+
+**New Features**
+
+- Migrated core logic to a Rust dynamic library `tm_core.dll`: history traffic persistence and statistics, INI configuration reading/writing, skin XML parsing, network adapter enumeration and speed calculation, CPU/memory/GPU/disk usage collection. The MFC UI shell and plugin interface remain unchanged, so existing plugins stay binary-compatible.
+- Added an Inno Setup installer (64-bit standard edition): installs to `Program Files\TrafficMonitor` by default, creates Start Menu/desktop shortcuts, keeps existing settings and history traffic on upgrade, and asks whether to remove data on uninstall.
+
 ## V1.86(2026/03/29)
 
 **New Features**

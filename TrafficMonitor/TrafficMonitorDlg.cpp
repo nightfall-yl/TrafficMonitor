@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "TrafficMonitor.h"
 #include "TrafficMonitorDlg.h"
+#include "CoreBridge.h"
 #include "afxdialogex.h"
 #include "Test.h"
 #include "PluginManagerDlg.h"
@@ -1246,26 +1247,6 @@ void CTrafficMonitorDlg::DoMonitorAcquisition()
         }
     }
 
-    unsigned __int64 cur_in_speed{}, cur_out_speed{};       //本次监控时间间隔内的上传和下载速度
-
-    //如果发送和接收的字节数为0或上次发送和接收的字节数为0或当前连接已改变时，网速无效
-    if ((m_in_bytes == 0 && m_out_bytes == 0) || (m_last_in_bytes == 0 && m_last_out_bytes == 0) || m_connection_change_flag
-        || m_last_in_bytes > m_in_bytes || m_last_out_bytes > m_out_bytes)
-    {
-        cur_in_speed = 0;
-        cur_out_speed = 0;
-    }
-    else
-    {
-        cur_in_speed = m_in_bytes - m_last_in_bytes;
-        cur_out_speed = m_out_bytes - m_last_out_bytes;
-    }
-    ////如果大于1GB/s，说明可能产生了异常，网速无效
-    //if (cur_in_speed > 1073741824)
-    //  cur_in_speed = 0;
-    //if (cur_out_speed > 1073741824)
-    //  cur_out_speed = 0;
-
     //计算两次获取网速的时间间隔
     static ULONGLONG last_net_speed_time = 0;
     ULONGLONG net_speed_time = CCommon::GetCurrentTimeSinceEpochMilliseconds();
@@ -1274,9 +1255,16 @@ void CTrafficMonitorDlg::DoMonitorAcquisition()
         time_span = static_cast<int>(net_speed_time - last_net_speed_time);
     last_net_speed_time = net_speed_time;
 
+    //网速计算由 Rust 核心库完成：
+    //如果发送和接收的字节数为0或上次发送和接收的字节数为0或当前连接已改变时，网速无效
+    uint64_t cur_in_speed{}, cur_out_speed{};
+    uint64_t in_speed{}, out_speed{};
+    tm_net_calc_speed(m_in_bytes, m_out_bytes, m_last_in_bytes, m_last_out_bytes,
+        m_connection_change_flag ? 1 : 0, static_cast<uint32_t>(time_span),
+        &cur_in_speed, &cur_out_speed, &in_speed, &out_speed);
     //将当前监控时间间隔的流量转换成每秒时间间隔内的流量
-    theApp.m_in_speed = static_cast<unsigned __int64>(cur_in_speed * 1000 / time_span);
-    theApp.m_out_speed = static_cast<unsigned __int64>(cur_out_speed * 1000 / time_span);
+    theApp.m_in_speed = in_speed;
+    theApp.m_out_speed = out_speed;
 
     m_connection_change_flag = false;    //清除连接发生变化的标志
 
@@ -1312,8 +1300,7 @@ void CTrafficMonitorDlg::DoMonitorAcquisition()
     //统计今天已使用的流量
     theApp.m_today_up_traffic += cur_out_speed;
     theApp.m_today_down_traffic += cur_in_speed;
-    m_history_traffic.GetTodayTraffic().up_kBytes = theApp.m_today_up_traffic / 1024u;
-    m_history_traffic.GetTodayTraffic().down_kBytes = theApp.m_today_down_traffic / 1024u;
+    m_history_traffic.SetTodayTrafficKb(theApp.m_today_up_traffic / 1024u, theApp.m_today_down_traffic / 1024u);
     //每隔30秒保存一次流量历史记录
     if (m_monitor_time_cnt % GetMonitorTimerCount(30) == GetMonitorTimerCount(30) - 1)
     {
@@ -1454,13 +1441,14 @@ void CTrafficMonitorDlg::DoMonitorAcquisition()
             theApp.m_hdd_usage = -1;
     }
 
-    //获取内存利用率
-    MEMORYSTATUSEX statex;
-    statex.dwLength = sizeof(statex);
-    GlobalMemoryStatusEx(&statex);
-    theApp.m_memory_usage = statex.dwMemoryLoad;
-    theApp.m_used_memory = static_cast<int>((statex.ullTotalPhys - statex.ullAvailPhys) / 1024);
-    theApp.m_total_memory = static_cast<int>(statex.ullTotalPhys / 1024);
+    //获取内存利用率（由 Rust 核心库读取 GlobalMemoryStatusEx）
+    uint32_t memory_load{};
+    int32_t used_memory_kb{};
+    int32_t total_memory_kb{};
+    tm_sys_get_memory(&memory_load, &used_memory_kb, &total_memory_kb);
+    theApp.m_memory_usage = static_cast<int>(memory_load);
+    theApp.m_used_memory = used_memory_kb;
+    theApp.m_total_memory = total_memory_kb;
 
 #ifndef WITHOUT_TEMPERATURE
     //获取温度

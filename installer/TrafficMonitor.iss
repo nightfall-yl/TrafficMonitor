@@ -58,7 +58,10 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; postinstall 条目默认按启动 Setup 前的“原始用户”（未提权）身份运行；
+; TrafficMonitor.exe 的清单要求管理员权限（UACExecutionLevel=RequireAdministrator），
+; 以普通权限 CreateProcess 会报 740（请求的操作需要提升），故必须加 runascurrentuser 继承安装程序的管理员令牌
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;

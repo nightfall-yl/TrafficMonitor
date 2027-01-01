@@ -2,7 +2,7 @@
 
 # TrafficMonitor Update log
 
-## V1.86.1 (2027/01/01)
+## V1.86.2 (2027/01/01)
 
 **New Features**
 

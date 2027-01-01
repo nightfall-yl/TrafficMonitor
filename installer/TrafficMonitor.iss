@@ -6,7 +6,7 @@
 ;   并将 tm_core.dll / tm_core.lib 复制到 Bin\x64\Release
 
 #define MyAppName "TrafficMonitor"
-#define MyAppVersion "1.86.1"
+#define MyAppVersion "1.86.2"
 #define MyAppPublisher "zhongyang219"
 #define MyAppURL "https://github.com/nightfall-yl/TrafficMonitor"
 #define MyAppExeName "TrafficMonitor.exe"
@@ -21,7 +21,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-VersionInfoVersion=1.86.1.0
+VersionInfoVersion=1.86.2.0
 VersionInfoProductVersion={#MyAppVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}

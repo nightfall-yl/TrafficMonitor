@@ -722,7 +722,7 @@ pub unsafe extern "C" fn tm_ini_get_raw(
 /// 占位导出：保证即使未使用 `c_void` 导入也不产生告警。
 #[no_mangle]
 pub extern "C" fn tm_core_version() -> i32 {
-    18601
+    18602
 }
 
 #[allow(dead_code)]

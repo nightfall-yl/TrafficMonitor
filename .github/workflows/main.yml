@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 env:
-  TM_VERSION: '1.86.1'
+  TM_VERSION: '1.86.2'
 
 jobs:
 

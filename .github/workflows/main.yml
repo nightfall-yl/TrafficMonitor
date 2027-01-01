@@ -30,7 +30,8 @@ jobs:
             outdir: Bin/Release
           # ARM64EC：Lite 版（不含温度监控 / OpenHardwareMonitorApi），产出绿色 zip
           - arch: arm64ec
-            rust_target: aarch64-pc-windows-msvc
+            # ARM64EC 是独立的 ABI，链接器要求 EC Symbol；必须用 arm64ec-* 目标而非 aarch64-* 目标
+            rust_target: arm64ec-pc-windows-msvc
             sln: TrafficMonitor_Lite.sln
             build_config: Release (lite)
             build_platform: ARM64EC

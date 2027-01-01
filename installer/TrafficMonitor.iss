@@ -7,7 +7,7 @@
 
 #define MyAppName "TrafficMonitor"
 #define MyAppVersion "1.86.3"
-#define MyAppPublisher "zhongyang219"
+#define MyAppPublisher "nightfall"
 #define MyAppURL "https://github.com/nightfall-yl/TrafficMonitor"
 #define MyAppExeName "TrafficMonitor.exe"
 #define BuildDir "..\Bin\x64\Release"

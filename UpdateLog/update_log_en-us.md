@@ -2,7 +2,7 @@
 
 # TrafficMonitor Update log
 
-## V1.86.3 (2027/01/01)
+## v1.86.3 (2027/01/01)
 
 **Fixes and Improvements**
 
@@ -14,14 +14,14 @@
 - Improved tolerance of skin XML and history traffic files to non-UTF-8 encodings and corrupted content, so a few bad bytes no longer break skin loading or crash the application.
 - Added x86 and ARM64EC packages (the ARM64EC build is a Lite edition without temperature monitoring).
 
-## V1.86.2 (2027/01/01)
+## v1.86.2 (2027/01/01)
 
 **New Features**
 
 - Migrated core logic to a Rust dynamic library `tm_core.dll`: history traffic persistence and statistics, INI configuration reading/writing, skin XML parsing, network adapter enumeration and speed calculation, CPU/memory/GPU/disk usage collection. The MFC UI shell and plugin interface remain unchanged, so existing plugins stay binary-compatible.
 - Added an Inno Setup installer (64-bit standard edition): installs to `Program Files\TrafficMonitor` by default, creates Start Menu/desktop shortcuts, keeps existing settings and history traffic on upgrade, and asks whether to remove data on uninstall.
 
-## V1.86(2026/03/29)
+## v1.86(2026/03/29)
 
 **New Features**
 
@@ -51,7 +51,7 @@
 - Fixed the issue that the correct font could not be obtained when font name in the skin file contains Unicode characters. Fixed some logical problems when parsing the skin file.
 - Improved in other details.
 
-## V1.85.1 (2025/02/10)
+## v1.85.1 (2025/02/10)
 
 * Fixed the problem that when using third-party software to change to the classical taskbar in Windows 11, the option "Taskbar window appears to the left of the taskbar" in the Taskbar Window Settings is not available.
 
@@ -63,7 +63,7 @@
 * Fixed the problem that the displayed net speed may be larger than the actual net speed when the "Monitoring intervals" is set too small. #1263 #1674
 * Fixed the problem that the "Memory available" in the taskbar window cannot be fully displayed when the memory exceeds 100G. #1722
 
-## V1.85 (2025/01/21)
+## v1.85 (2025/01/21)
 
 **Feature Updates:**
 
@@ -93,7 +93,7 @@
 * Fixed the problem that the display text for the plugin items in the skin files is invalid. #1813
 * Fixed the problem that if the notification area icon is hidden, it reappears after the notification popup. #1814 #1812 #1811
 
-## V1.84.1 (2022/11/18)
+## v1.84.1 (2022/11/18)
 
 * Fixed the issue that the taskbar window cannot be displayed on the left side in Window 11.
 * Fixed the issue that the information in the taskbar window could not be fully displayed when the taskbar on the left or right side of the desktop.
@@ -102,7 +102,7 @@
 * Fixed the issue that the position of the taskbar window is not correct due to the wide search button in the latest version of Windows 11.
 * Fixed the issue that the size of "About" dialog box is not correct.
 
-## V1.84 (2022/10/05)
+## v1.84 (2022/10/05)
 
 * Fixed the problem that the position of the taskbar window is not correct in Windows 11 22H2.
 * Fixed the problem that the taskbar window overlapped with the system widgets when the taskbar window displayed on the left side in Windows 11.
@@ -114,7 +114,7 @@
 * Fixed the problem where "Options" dialog box would pop up when selecting "Details" from the context menu in the "Plugin Management" dialog.
 * Update the HardwareMonitor lib to resolve the problem that the temperature of Intel 12th Gen processor cannot be obtained.
 
-## V1.83 (2022/02/03)
+## v1.83 (2022/02/03)
 
 * Fixed the problem that when there is already a task plan of auto-run, the auto-run at start up will be failed to set.
 * Added the "Program is already running" dialog box at the program is started when there is already a TrafficMonitor process running.
@@ -130,7 +130,7 @@
 * Added "Refresh connection list" command to "Select Network Connections" menu.
 * Fixed some crashes.
 
-## V1.82 (2021/12/12)
+## v1.82 (2021/12/12)
 
 * Added a new plug-in system, you can display more customized content in the taskbar window and the main window through the plug-in.
 * Added the "Task Manager" command to the taskbar window context menu.
@@ -140,7 +140,7 @@
 * Fixed the problem that the taskbar window context menu cannot pop up in the dark mode of Windows 11.
 * Fixed the problem that the taskbar window could not be displayed when the taskbar was restored to the Windows 10 style using software such as StartAllBack under Windows 11.
 
-## V1.81 (2021/07/27)
+## v1.81 (2021/07/27)
 
 * Fixed some crashes since version 1.80.
 * Added the support of custom sorting of the items in the taskbar window.
@@ -149,13 +149,13 @@
 * Add some settings in the right-click menu to the option settings dialog.
 * Added the support for multiple monitors of the main window. You can move the main window to other monitors without checking "Allow out of screen boundaries".
 
-## V1.80.3 (2021/05/29)
+## v1.80.3 (2021/05/29)
 
 * Fixed the problem that the CPU temperature cannot be displayed
 * Added the function to select the temperature of specified CPU core to monitor.
 * Fixed a problem that caused the program crashed.
 
-## V1.80.2 (2021/05/22)
+## v1.80.2 (2021/05/22)
 
 * Fixed several issues that cause the program crashed.
 * Use LibreHardwareMonitor to obtain temperature information.
@@ -163,14 +163,14 @@
 * Added the function to select the hardware to monitor.
 * Fix the problem that the LibreHardwareMonitorLib.sys file is not released when the program exits.
 
-## V1.80.1 (2021/05/17)
+## v1.80.1 (2021/05/17)
 
 * Fixed the problem that the temperature of AMD GPU could not be obtained.
 * Fixed the problem that the program crashes when automatically switching to the light mode color preset.
 * Fixed the problem that the temperature of the 11th generation Intel processor cannot be obtained.
 * Fixed the problem that the auto-start setting does not work.
 
-## V1.80 (2021/05/15)
+## v1.80 (2021/05/15)
 
 * Added the function of monitoring the temperature of CPU, GPU, hard disk and main board.
 * Added the function of monitoring the GPU usage.

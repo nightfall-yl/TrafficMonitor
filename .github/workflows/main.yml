@@ -129,8 +129,8 @@ jobs:
       run: |
         TAG="${GITHUB_REF_NAME}"
         # 取三语更新日志中最新一段（第一个 "## V" 到下一个 "## V" 之间）
-        awk '/^## V/{c++; if(c==2) exit} c>=1' UpdateLog/update_log.md > /tmp/zh.md
-        awk '/^## V/{c++; if(c==2) exit} c>=1' UpdateLog/update_log_en-us.md > /tmp/en.md
+        awk '/^## [vV]/{c++; if(c==2) exit} c>=1' UpdateLog/update_log.md > /tmp/zh.md
+        awk '/^## [vV]/{c++; if(c==2) exit} c>=1' UpdateLog/update_log_en-us.md > /tmp/en.md
         {
           echo "# TrafficMonitor ${TAG}"
           echo
